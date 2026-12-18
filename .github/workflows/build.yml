@@ -14,7 +14,7 @@ jobs:
           set +e
           {
             echo "== isi repo =="; ls -la
-            echo "== unzip =="; unzip -o VisionMod.zip
+            echo "== unzip =="; Z="$(ls VisionMod*.zip | sort -V | tail -1)"; echo "pakai: $Z"; unzip -o "$Z"
             echo "== gradle build =="; gradle build --console=plain --stacktrace
           } > build.log 2>&1
           code=$?
