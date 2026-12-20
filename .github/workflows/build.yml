@@ -51,7 +51,53 @@ jobs:
           head -c 120 src/main/resources/fabric.mod.json; echo
 
       - name: Build
-        run: gradle build --stacktrace --no-daemon
+        run: |
+          set -o pipefail
+          gradle build --stacktrace --no-daemon 2>&1 | tee build.log
+
+      # Kalau gagal: tampilkan ringkasan error di halaman run + simpan log lengkap
+      - name: Ringkasan error
+        if: failure()
+        run: |
+          {
+            echo "## ❌ Build gagal (versi $MOD_VERSION)"
+            echo
+            echo '### Error utama'
+            echo '```'
+            grep -E "error:|FAILED|What went wrong|Execution failed|Caused by|Exception|warning: \[|cannot find symbol" -A3 build.log | head -n 80
+            echo '```'
+            echo
+            echo '### 60 baris terakhir log'
+            echo '```'
+            tail -n 60 build.log
+            echo '```'
+            echo
+            echo 'Log lengkap: unduh artifact **ERROR-LOG**.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E "error:|What went wrong" -A3 build.log | head -n 30 | while read -r l; do echo "::error::$l"; done || true
+
+      - name: Simpan log error ke artifact
+        if: failure()
+        run: |
+          mkdir -p dist
+          {
+            echo "BUILD GAGAL - versi $MOD_VERSION"
+            echo "================================"
+            echo
+            echo "### ERROR UTAMA"
+            grep -E "error:|FAILED|What went wrong|Execution failed|Caused by|Exception|cannot find symbol" -A3 build.log | head -n 120
+            echo
+            echo "### LOG LENGKAP"
+            cat build.log
+          } > dist/ERROR-LOG.txt
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ERROR-LOG
+          path: dist/ERROR-LOG.txt
+          if-no-files-found: ignore
+
 
       - name: Ambil jar utama (tanpa -sources / -dev)
         run: |
