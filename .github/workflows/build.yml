@@ -14,7 +14,7 @@ jobs:
           set +e
           {
             echo "== isi repo =="; ls -la
-            echo "== unzip =="; Z="$(ls VisionMod*.zip | sort -V | tail -1)"; echo "pakai: $Z"; unzip -o "$Z"
+            echo "== unzip =="; Z="$(ls more-bosses*.zip | sort -V | tail -1)"; echo "pakai: $Z"; unzip -o "$Z"
             echo "== gradle build =="; gradle build --console=plain --stacktrace
           } > build.log 2>&1
           code=$?
@@ -30,5 +30,5 @@ jobs:
       - name: simpan jar
         uses: actions/upload-artifact@v4
         with:
-          name: vision-mod
+          name: more-bosses-mod
           path: build/libs/*.jar
