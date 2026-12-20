@@ -1,34 +1,84 @@
 name: build
-on: [push, workflow_dispatch]
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 21 }
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Proyek ini tidak punya gradle wrapper, jadi Gradle dipasang di sini.
+      # Fabric Loom 1.11 butuh Gradle 8.14+.
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.14' }
-      - name: gradle build
+        with:
+          gradle-version: 8.14.3
+
+      # Versi otomatis naik: run #1 = 1.0, run #2 = 1.1, run #3 = 1.2, dst.
+      # Kalau push tag (mis. v2.0), versi mengikuti tag.
+      - name: Tentukan versi
         run: |
-          set +e
-          {
-            echo "== isi repo =="; ls -la
-            echo "== unzip =="; Z="$(ls more-bosses*.zip | sort -V | tail -1)"; echo "pakai: $Z"; unzip -o "$Z"
-            echo "== gradle build =="; gradle build --console=plain --stacktrace
-          } > build.log 2>&1
-          code=$?
-          echo "exit code: $code" >> build.log
-          { echo '### Ringkasan error'; echo '```'; grep -E "error:|What went wrong|Could not|not found|Execution failed|cannot|No such file" -A3 build.log | head -80; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit $code
-      - name: simpan log error
-        if: always()
-        uses: actions/upload-artifact@v4
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "MOD_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            echo "MOD_VERSION=1.$((GITHUB_RUN_NUMBER - 1))" >> "$GITHUB_ENV"
+          fi
+
+      # Timpa versi di build.gradle & fabric.mod.json hanya saat build (file di repo tidak berubah)
+      - name: Set versi
+        run: |
+          sed -i -E "s/^version = .*/version = '${MOD_VERSION}'/" build.gradle
+          sed -i -E "s/\"version\" *: *\"[^\"]*\"/\"version\":\"${MOD_VERSION}\"/" src/main/resources/fabric.mod.json
+          grep -n "^version" build.gradle
+          head -c 120 src/main/resources/fabric.mod.json; echo
+
+      - name: Build
+        run: gradle build --stacktrace --no-daemon
+
+      - name: Ambil jar utama (tanpa -sources / -dev)
+        run: |
+          mkdir -p dist
+          cp build/libs/more-bosses-*.jar dist/
+          rm -f dist/*-sources.jar dist/*-dev.jar
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: build-log
-          path: build.log
-      - name: simpan jar
-        uses: actions/upload-artifact@v4
+          name: more-bosses
+          path: dist/*.jar
+          if-no-files-found: error
+
+  # Otomatis bikin GitHub Release saat push tag, misal: git tag v0.2.0 && git push --tags
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          name: more-bosses-mod
-          path: build/libs/*.jar
+          name: more-bosses
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.jar
+          generate_release_notes: true
