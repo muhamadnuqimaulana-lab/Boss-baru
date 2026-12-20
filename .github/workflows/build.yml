@@ -36,7 +36,13 @@ jobs:
       # repo-nya punya folder tambahan, mis. more-bosses/more-bosses/
       - name: Cari folder proyek
         run: |
-          f=$(find . -maxdepth 3 -name settings.gradle -not -path './.git/*' | head -n 1)
+          # Kalau yang diupload ke repo masih berupa .zip, ekstrak otomatis
+          if [ -z "$(find . -maxdepth 3 -name settings.gradle -not -path './.git/*')" ]; then
+            for z in $(find . -maxdepth 2 -name '*.zip' -not -path './.git/*'); do
+              echo "Mengekstrak $z"; unzip -q -o "$z" -d extracted
+            done
+          fi
+          f=$(find . -maxdepth 4 -name settings.gradle -not -path './.git/*' | head -n 1)
           if [ -z "$f" ]; then
             echo "::error::settings.gradle tidak ditemukan. Isi repo:"
             ls -laR . | head -n 80
@@ -44,25 +50,6 @@ jobs:
           fi
           echo "PROJECT_DIR=$(dirname "$f")" >> "$GITHUB_ENV"
           echo "Folder proyek: $(dirname "$f")"
-
-      # Versi otomatis naik: run #1 = 1.0, run #2 = 1.1, run #3 = 1.2, dst.
-      # Kalau push tag (mis. v2.0), versi mengikuti tag.
-      - name: Tentukan versi
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "MOD_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-          else
-            echo "MOD_VERSION=1.$((GITHUB_RUN_NUMBER - 1))" >> "$GITHUB_ENV"
-          fi
-
-      # Timpa versi di build.gradle & fabric.mod.json hanya saat build (file di repo tidak berubah)
-      - name: Set versi
-        run: |
-          cd "$PROJECT_DIR"
-          sed -i -E "s/^version = .*/version = '${MOD_VERSION}'/" build.gradle
-          sed -i -E "s/\"version\" *: *\"[^\"]*\"/\"version\":\"${MOD_VERSION}\"/" src/main/resources/fabric.mod.json
-          grep -n "^version" build.gradle
-          head -c 120 src/main/resources/fabric.mod.json; echo
 
       - name: Build
         run: |
@@ -75,7 +62,7 @@ jobs:
         if: failure()
         run: |
           {
-            echo "## ❌ Build gagal (versi $MOD_VERSION)"
+            echo "## ❌ Build gagal "
             echo
             echo '### Error utama'
             echo '```'
@@ -96,7 +83,7 @@ jobs:
         run: |
           mkdir -p dist
           {
-            echo "BUILD GAGAL - versi $MOD_VERSION"
+            echo "BUILD GAGAL"
             echo "================================"
             echo
             echo "### ERROR UTAMA"
@@ -121,11 +108,11 @@ jobs:
           if-no-files-found: ignore
 
 
-      - name: Ambil jar utama (tanpa -sources / -dev)
+      - name: Ambil jar utama
         run: |
           mkdir -p dist
-          cp "$PROJECT_DIR"/build/libs/more-bosses-*.jar dist/
-          rm -f dist/*-sources.jar dist/*-dev.jar
+          jar=$(ls "$PROJECT_DIR"/build/libs/more-bosses-*.jar | grep -v -e '-sources' -e '-dev' | head -n 1)
+          cp "$jar" dist/more-bosses.jar
           ls -l dist
 
       - uses: actions/upload-artifact@v4
