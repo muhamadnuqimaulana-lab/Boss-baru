@@ -32,6 +32,19 @@ jobs:
         with:
           gradle-version: 8.14.3
 
+      # Cari folder proyek (yang ada settings.gradle), jadi tidak masalah kalau
+      # repo-nya punya folder tambahan, mis. more-bosses/more-bosses/
+      - name: Cari folder proyek
+        run: |
+          f=$(find . -maxdepth 3 -name settings.gradle -not -path './.git/*' | head -n 1)
+          if [ -z "$f" ]; then
+            echo "::error::settings.gradle tidak ditemukan. Isi repo:"
+            ls -laR . | head -n 80
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$f")" >> "$GITHUB_ENV"
+          echo "Folder proyek: $(dirname "$f")"
+
       # Versi otomatis naik: run #1 = 1.0, run #2 = 1.1, run #3 = 1.2, dst.
       # Kalau push tag (mis. v2.0), versi mengikuti tag.
       - name: Tentukan versi
@@ -45,6 +58,7 @@ jobs:
       # Timpa versi di build.gradle & fabric.mod.json hanya saat build (file di repo tidak berubah)
       - name: Set versi
         run: |
+          cd "$PROJECT_DIR"
           sed -i -E "s/^version = .*/version = '${MOD_VERSION}'/" build.gradle
           sed -i -E "s/\"version\" *: *\"[^\"]*\"/\"version\":\"${MOD_VERSION}\"/" src/main/resources/fabric.mod.json
           grep -n "^version" build.gradle
@@ -53,7 +67,8 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          gradle build --stacktrace --no-daemon 2>&1 | tee build.log
+          cd "$PROJECT_DIR"
+          gradle build --stacktrace --no-daemon 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
       # Kalau gagal: tampilkan ringkasan error di halaman run + simpan log lengkap
       - name: Ringkasan error
@@ -69,7 +84,7 @@ jobs:
             echo
             echo '### 60 baris terakhir log'
             echo '```'
-            tail -n 60 build.log
+            tail -n 60 build.log 2>&1
             echo '```'
             echo
             echo 'Log lengkap: unduh artifact **ERROR-LOG**.'
@@ -85,10 +100,17 @@ jobs:
             echo "================================"
             echo
             echo "### ERROR UTAMA"
-            grep -E "error:|FAILED|What went wrong|Execution failed|Caused by|Exception|cannot find symbol" -A3 build.log | head -n 120
+            if [ -s build.log ]; then
+              grep -E "error:|FAILED|What went wrong|Execution failed|Caused by|Exception|cannot find symbol" -A3 build.log | head -n 120
+            else
+              echo "(Gradle belum sempat jalan - gagal di langkah sebelum build. Lihat isi repo di bawah.)"
+            fi
+            echo
+            echo "### ISI REPO"
+            ls -laR . 2>&1 | grep -v '^\./\.git' | head -n 120
             echo
             echo "### LOG LENGKAP"
-            cat build.log
+            cat build.log 2>&1
           } > dist/ERROR-LOG.txt
 
       - uses: actions/upload-artifact@v4
@@ -102,7 +124,7 @@ jobs:
       - name: Ambil jar utama (tanpa -sources / -dev)
         run: |
           mkdir -p dist
-          cp build/libs/more-bosses-*.jar dist/
+          cp "$PROJECT_DIR"/build/libs/more-bosses-*.jar dist/
           rm -f dist/*-sources.jar dist/*-dev.jar
           ls -l dist
 
